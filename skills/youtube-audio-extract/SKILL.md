@@ -1,6 +1,6 @@
 ---
 name: youtube-audio-extract
-description: Use when the user wants to extract, download, or rip audio from a YouTube video (or any yt-dlp-supported site) and save it locally as MP3 or another audio format. Triggers: "extract audio from YouTube", "download YouTube audio", "convert this video to MP3", "save the audio from this link", "rip the song from this video".
+description: "Use when the user wants to extract, download, or rip audio from a YouTube video (or any yt-dlp-supported site) and save it locally as MP3 or another audio format. Triggers: \"extract audio from YouTube\", \"download YouTube audio\", \"convert this video to MP3\", \"save the audio from this link\", \"rip the song from this video\"."
 ---
 
 # YouTube Audio Extraction
