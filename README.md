@@ -108,7 +108,7 @@ Sound FX mode with SFX-focused prompts and the same local generation workflow.
 ## Prerequisites for running
 
 * macOS on Apple Silicon is the intended target.
-* Node.js 20 or newer.
+* Node.js 22.22.2+ (22.x), 24.15.0+ (24.x), or 26+ for the full test suite.
 * Python 3.11 or newer.
 * `uv` for the vendored Stable Audio 3 Python environment.
 * `ffmpeg` and `ffprobe` for MP3 conversion, crop rendering, and real media-duration validation.
