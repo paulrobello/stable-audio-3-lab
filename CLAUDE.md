@@ -13,7 +13,7 @@ Stable Audio 3 Lab — a local Next.js 16 (App Router) dark-mode web app for tes
 | `make dev` / `make dev-stop` / `make dev-restart` | Dev server lifecycle on port 3007 |
 | `make build` | Production build |
 | `make test` | Vitest + Python unittest |
-| `make typecheck` / `make lint` | `tsc --noEmit` (no separate linter) |
+| `make typecheck` / `make lint` | `tsc --noEmit`; `lint` also runs ESLint (flat config in `eslint.config.mjs`) — lint is not part of `make checkall` |
 | `make checkall` | `test` + `build` |
 | `npx vitest run lib/generation.test.ts` | Single TS test file |
 | `python3 -m unittest tests.test_generate_audio` | Single Python test |
@@ -43,7 +43,8 @@ No formatter is configured (`make fmt` is a no-op).
 **Audio assessor** (`scripts/audio_assessor_qwen_omni.py`) — a second subprocess invoked by `/api/assess*`. Runs Qwen2.5-Omni-7B (speech-output talker disabled) to extract structured JSON attributes from a track. Configured via `STABLE_AUDIO_ASSESSOR_COMMAND` / `STABLE_AUDIO_ASSESSOR_TIMEOUT_MS`; supports load-throttling and a persisted queue (`.stable-audio-assessments/queue.json`) shared across Library, Radio, and YouTube flows.
 
 **Shared libraries** (`lib/`):
-- `generation.ts` — Zod request schema, model options, presets, prompt tips, batch seed generation
+- `generation.ts` — Zod request schema, model options, presets, prompt tips, variation-seed derivation
+- `generation-batch.ts` — client-side batch sequencing for the generate flow (seed resolution, `batchRunId` minting, ordered stop-on-first-failure loop)
 - `generator-backend.ts` — MLX vs Torch backend routing, model-to-MLX mapping, CLI arg building
 - `library.ts` — metadata sidecars, title-to-filename slugification with duplicate detection, custom ZIP builder (no external zip lib), crop utilities, SVG screenshot cards
 - `metadata-settings.ts` — deserializes metadata back into reusable UI settings ("Load config")
@@ -52,7 +53,7 @@ No formatter is configured (`make fmt` is a no-op).
 - `radio-playlist-response.ts` — `/api/radio` response shape
 - `ui-presets.ts` — UI copy (control tips, prompt template groups); clamp limits exported as `GENERATION_LIMITS` from `generation.ts`
 - `radio/` — the radio domain as a barrel (`types.ts`, `styles.ts`, `state.ts`, `prompts.ts`, `tts.ts`, `urls.ts`); import from `@/lib/radio`
-- `server/` — impure orchestration extracted from the radio route: `radio-state-store.ts` (atomic, locked state), `radio-queue-service.ts`, `radio-stream.ts`, `radio-tts.ts`, `radio-actions.ts` (Zod POST schema), `codex-client.ts`, `ollama.ts` (`generateTitle`/`cleanTitle` + the Ollama client), `subprocess.ts` (shared runner), `concurrency.ts` (single generation slot), `atomic-json-store.ts`, `config.ts` (centralized env readers), `logger.ts`
+- `server/` — impure orchestration extracted from the radio route: `radio-state-store.ts` (atomic, locked state), `radio-queue-service.ts`, `radio-stream.ts`, `radio-ticker.ts` (single wall-clock ticker owning playback advancement), `radio-tts.ts`, `radio-actions.ts` (Zod POST schema), `codex-client.ts`, `ollama.ts` (`generateTitle`/`cleanTitle` + the Ollama client), `subprocess.ts` (shared runner), `concurrency.ts` (single generation slot), `atomic-json-store.ts`, `config.ts` (centralized env readers), `logger.ts`
 
 **Data flow**: Frontend → API route → `spawn(python, generate_audio.py)` → WAV/MP3 in `public/outputs/` + JSON sidecar → library panel reads sidecars.
 
@@ -66,7 +67,7 @@ No formatter is configured (`make fmt` is a no-op).
 
 ## Security and concurrency
 
-- Opt-in bearer-token auth gates mutating `/api/*` routes via `proxy.ts` (`STABLE_AUDIO_ADMIN_TOKEN`); read-only GET routes (including `GET /api/radio` and `?stream=1`) are never gated.
+- Opt-in bearer-token auth gates mutating `/api/*` routes via `proxy.ts` (`STABLE_AUDIO_ADMIN_TOKEN`); read-only GET routes (including `GET /api/radio` and `?stream=1`) are never gated. When a token is configured, a same-origin check also rejects browser-originated cross-site mutating requests (CSRF, SEC-005).
 - A single generation-slot semaphore (`lib/server/concurrency.ts`, `STABLE_AUDIO_MAX_CONCURRENT`, default 1) is shared across `/api/generate`, the radio queue, and assessments.
 - Per-client rate limiting on mutating routes (`STABLE_AUDIO_MUTATING_RATE_PER_MINUTE`, default 30).
 
@@ -82,11 +83,11 @@ No formatter is configured (`make fmt` is a no-op).
 - `.stable-audio-assessments/` (gitignored) holds temp YouTube/upload MP3s and the persisted assessment queue (`queue.json`)
 - Filenames are derived from the title when provided/auto-generated (e.g. `"Neon Pulse"` → `neon_pulse.mp3`), with `_2`, `_3` suffix for duplicates; falls back to `sa3-{mode}-{timestamp}` when no title
 - Models: `small-sfx`, `small-music`, `medium` — each has a max duration enforced by `normalizeGenerationRequest`
-- Environment config via `.env.local` (see `.env.example` for all vars)
+- Environment config via `.env.local`; `.env.example` lists the core vars only — the admin token, concurrency/rate-limit, TTS-provider, and YouTube-extraction knobs are read from the process environment and are not in `.env.example`
 - Settings persisted in `localStorage` under `stable-audio-3-lab:settings:v1`
 - Pre-commit hooks configured via `.pre-commit-config.yaml` (gitleaks, trailing whitespace, YAML/JSON validation)
 
 ## Claude Code Skills
 
-- `skills/stable-audio/` (symlinked to `~/.claude/skills/stable-audio`) — lets any agent generate SFX and music via the local API without knowing the project internals. Auto-starts the dev server if needed; sensible defaults (medium model / 60s for music, small-sfx / appropriate duration for SFX, steps 10, cfgScale 2). Supports `title` (explicit) and `autoTitle` (Ollama-generated) for named output files.
+- `skills/stable-audio/` (the `~/.claude/skills/stable-audio` entry symlinks here) — lets any agent generate SFX and music via the local API without knowing the project internals. Auto-starts the dev server if needed; sensible defaults (medium model / 60s for music, small-sfx / appropriate duration for SFX, steps 10, cfgScale 2). Supports `title` (explicit) and `autoTitle` (Ollama-generated) for named output files.
 - `skills/youtube-audio-extract/` — documents the `yt-dlp` + `ffmpeg` extraction used by `/api/assess/youtube` to produce a temp MP3 for reference-track assessment. The route calls `yt-dlp` directly via the shared subprocess runner (no `codex exec`); the skill is the canonical recipe the deterministic extraction follows.

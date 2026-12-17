@@ -91,7 +91,7 @@ The app was built for Paul's M4 Max MacBook Pro with 128GB unified memory and us
 - **Next.js App Router**: Browser UI plus API routes for generation and library management.
 - **Typed Request Validation**: Zod schemas validate generation requests.
 - **Python Bridge**: A small Python bridge handles mock generation, real Stable Audio invocation, MP3 conversion, and metadata-safe output.
-- **Codex-Assisted YouTube Extraction**: YouTube reference links run through the repo-local `youtube-audio-extract` skill, which uses `yt-dlp` and `ffmpeg` to create a temporary MP3 for assessment.
+- **Deterministic YouTube Extraction**: YouTube reference links run through a fixed-argument `yt-dlp` + `ffmpeg` subprocess in `/api/assess/youtube` (no LLM/agent) to create a temporary MP3 for assessment; the repo-local `youtube-audio-extract` skill documents the recipe.
 - **Test Coverage**: Vitest tests cover UI/backend helpers; Python unittests cover process cleanup and backend normalization.
 - **Pre-commit Hooks**: Formatting, linting, secret checks, and build/test gates are wired through the Makefile.
 
@@ -639,8 +639,10 @@ npm run build      # production build + TypeScript check
 npm run typecheck  # TypeScript only
 npm run py:mock    # generate public/outputs/mock.wav from CLI
 
+make dev / dev-stop / dev-restart # dev-server lifecycle on port 3007
 make checkall      # test + build + Python unittest
 make typecheck     # TypeScript only
+make lint          # tsc --noEmit + ESLint
 make pre-commit    # run pre-commit hooks on all files
 make pre-commit-install # install pre-commit and pre-push git hooks
 ```
@@ -673,6 +675,7 @@ docs/                            # Documentation (style guide, reference, archit
   architecture/system-overview.md
   troubleshooting/common-errors.md
   superpowers/                   # Historical design specs and plans
+  fable/                         # Enhancement plans (ENH-001..007) referenced by ENHANCEMENTS.md
 lib/
   generation.ts                  # Zod request schema, model metadata, GENERATION_LIMITS
   generation-batch.ts            # Batch/seed variation helpers
@@ -687,7 +690,8 @@ lib/
   server/                        # Impure orchestration (extracted from the radio route)
     radio-state-store.ts         # Atomic, locked radio state persistence
     radio-queue-service.ts       # Queue maintenance + auto-fill
-    radio-stream.ts              # MP3/ICY stream serving
+    radio-stream.ts              # MP3/ICY stream serving (read-only stream subscriber)
+    radio-ticker.ts              # Listener-gated wall-clock ticker owning playback advancement
     radio-tts.ts                 # Multi-provider DJ announcements
     radio-actions.ts             # Zod schema for POST /api/radio actions
     codex-client.ts              # Codex subprocess for taste/style drafting
@@ -716,6 +720,7 @@ public/outputs/                  # Runtime audio + .json sidecars (ignored excep
 CHANGELOG.md                     # Release history (Keep a Changelog)
 CONTRIBUTING.md                  # Contributor guide
 RESEARCH.md                      # Model-family notes and M4 Max fit verdict
+ENHANCEMENTS.md                  # Enhancement backlog (ENH-001..007); plans live under docs/fable/
 ```
 
 ## Architecture
@@ -771,19 +776,17 @@ Common failure modes (gated-model 401s, missing `ffmpeg`/`ffprobe`/`yt-dlp`, Oll
 * **Settings Persistence** - Mode, model, prompt, negative prompt, duration, steps, CFG, format, seed, mock mode, and volume persist locally.
 * **Safety Controls** - Timeout handling and process-tree cleanup for MLX generation.
 * **Testing and Git Hooks** - Unit tests, build checks, Python tests, and pre-commit hooks are wired.
-* **Continuous AI Radio Station** - An autonomous station at `/radio` with a live queue, atomic locked state, DJ announcements (multi-provider TTS), listener taste-profile distillation, LAN + public MP3 streaming, and M3U/PLS playlists.
+* **CI Pipeline and Lint Gate** - GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, tests, and build on push/PR to `main`; `make lint` runs `tsc --noEmit` plus ESLint.
+* **Continuous AI Radio Station** - An autonomous station at `/radio` with a live queue, atomic locked state, a single listener-gated wall-clock ticker owning playback advancement, DJ announcements (multi-provider TTS), listener taste-profile distillation, LAN + public MP3 streaming, and M3U/PLS playlists.
 * **Pardora iOS/watchOS/CarPlay Companion** - A native Swift 6 app consuming the `/api/radio` JSON + MP3 stream, with a Live Activity extension and TestFlight workflow.
 * **Audio Assessment** - A local audio-language model (Qwen2.5-Omni-7B) extracts structured track attributes into metadata sidecars via a persisted, load-throttled, dead-lettering queue shared by Library, Radio, and YouTube flows.
 * **Security and Concurrency Hardening** - Opt-in bearer-token auth on mutating routes, a shared generation-slot concurrency cap, per-client rate limiting, and deterministic yt-dlp YouTube extraction.
 
 ### Where we're going
 
-* **Reference streaming for many listeners** - Today the stream assumes a small number of LAN listeners; a single station "ticker" owning state advancement would make public streaming robust beyond a household.
 * **Client component decomposition** - The lab and radio pages are large single-file components; splitting them into focused panel components and hooks will reduce re-render risk and merge friction.
-* **Stricter validation across the radio RPC** - Promote the radio POST actions to a fully Zod-validated discriminated union surfaced as the shared Pardora contract.
-* **CI pipeline** - Run `make checkall` in CI to catch environment-coupled regressions across machines.
-* **Polish and ergonomics** - Lint/format adoption, expanded route/component test coverage, and continued documentation accuracy work.
+* **Polish and ergonomics** - Expanded route/component test coverage and continued documentation accuracy work.
 
 ## What's new
 
-Release history lives in [`CHANGELOG.md`](./CHANGELOG.md) (Keep a Changelog format). The current unreleased work covers the radio subsystem (radio page, atomic state store, queue auto-fill, taste distillation, multi-provider TTS, LAN/public streaming, M3U/PLS playlists), the Pardora iOS companion, audio assessment, and the security/concurrency hardening pass. See the changelog for the per-version detail rather than duplicating it here.
+Release history lives in [`CHANGELOG.md`](./CHANGELOG.md) (Keep a Changelog format). The current unreleased work covers the radio subsystem (radio page, atomic state store, queue auto-fill, taste distillation, multi-provider TTS, listener-gated wall-clock streaming, LAN/public streaming, M3U/PLS playlists), the Pardora iOS companion, audio assessment, the security/concurrency hardening pass, and the CI/lint/documentation pass. See the changelog for the per-version detail rather than duplicating it here.

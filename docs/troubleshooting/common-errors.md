@@ -165,6 +165,8 @@ STABLE_AUDIO_YOUTUBE_YTDLP_BIN=/opt/homebrew/bin/yt-dlp
 
 The route automatically passes `--ffmpeg-location` to `yt-dlp` when `FFMPEG_PATH` points at an actual file location, so an `ffmpeg` that is not on `PATH` is still discovered as long as `FFMPEG_PATH` is set.
 
+Extraction also runs under a hard timeout: `STABLE_AUDIO_YOUTUBE_TIMEOUT_MS`, default `300000` (5 minutes). The legacy name `STABLE_AUDIO_YOUTUBE_CODEX_TIMEOUT_MS` still works as an alias. A long video or slow network that exceeds the limit fails the request with a subprocess timeout, so raise the value in `.env.local` if extraction is killed mid-download.
+
 **Verify:** Drop a YouTube URL into the Reference panel. The server log should show `yt-dlp` downloading and converting to a temporary MP3 under `.stable-audio-assessments/uploads/`, after which the assessor runs.
 
 **Escalate if:** `yt-dlp` and `ffmpeg` are both present but extraction still fails. The URL may be region-restricted, age-gated, or from a source `yt-dlp` does not yet support; update `yt-dlp` with `brew upgrade yt-dlp` and retry.
@@ -377,7 +379,9 @@ Pick one of the two modes:
   make dev-restart
   ```
 
-> **Note:** If you see `429 Too Many Requests` instead of 401, you are hitting the per-client mutating rate limit (`STABLE_AUDIO_MUTATING_RATE_PER_MINUTE`, default 30). That is separate from auth; raise the limit or wait and retry.
+> **Note:** If you see `429 Too Many Requests` instead of 401, you are hitting the per-client mutating rate limit (`STABLE_AUDIO_MUTATING_RATE_PER_MINUTE`, default 30). That is separate from auth; raise the limit, set it to `0` to disable the limiter, or wait and retry.
+
+> **Note:** A `403` on a mutating request while auth is on is a different failure and not a token problem. When a token is configured, browser-originated requests must carry an `Origin` or `Referer` matching the server's own host (CSRF defense); a mismatch returns `403` with `"Cross-origin requests are not permitted for this endpoint"`. The usual trigger is a UI served from a different port or host than the API, for example `localhost:3008` posting to `localhost:3007`. Non-browser clients (curl, Pardora) are exempt because they carry neither header.
 
 **Verify:** A mutating request with the correct bearer header succeeds (or, in open mode, any mutating request succeeds without a header).
 

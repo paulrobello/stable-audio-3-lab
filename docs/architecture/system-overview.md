@@ -74,7 +74,7 @@ graph TD
     Subprocess --> GenPy
     Subprocess --> AssessPy
     RadioQueue --> Ollama
-    RadioQueue --> Codex
+    RadioAPI --> Codex
 
     GenPy --> MLX
     GenPy --> Outputs
@@ -176,7 +176,7 @@ graph LR
     Stream --> Endpoint
     Endpoint --> Pardora
     Loop -.-> TTS
-    Loop -.-> Codex
+    State -. "listener ratings" .-> Codex
     Loop -.-> Ollama
 
     class State data
@@ -196,7 +196,7 @@ Every state change goes through `mutateRadioState`, which acquires a per-path lo
 
 ## Security boundary
 
-Authentication is opt-in and shared-secret based. The `proxy.ts` layer activates only when `STABLE_AUDIO_ADMIN_TOKEN` is set, and then it gates only mutating methods (POST, PUT, PATCH, DELETE) under `/api/*` with a constant-time Bearer comparison. Read-only access, including the public radio JSON contract and the MP3 stream that Pardora consumes, is left open regardless of token configuration. A per-client token-bucket rate limit (`STABLE_AUDIO_MUTATING_RATE_PER_MINUTE`) runs before auth and fails open so a cold isolate restart can never wedge the app. YouTube reference extraction is deterministic, running `yt-dlp` plus `ffmpeg` through the repo-local `youtube-audio-extract` skill with no autonomous agent. All subprocess stdout and stderr is logged server-side only and never echoed to the client, so absolute host paths and backend configuration cannot leak.
+Authentication is opt-in and shared-secret based. The `proxy.ts` layer activates only when `STABLE_AUDIO_ADMIN_TOKEN` is set, and then it gates only mutating methods (POST, PUT, PATCH, DELETE) under `/api/*` with a constant-time Bearer comparison. When a token is configured, mutating requests that carry browser origin headers must also pass a same-origin check (Origin or Referer must match the serving host) as a CSRF defense; non-browser clients that present neither header are exempt. Read-only access, including the public radio JSON contract and the MP3 stream that Pardora consumes, is left open regardless of token configuration. A per-client token-bucket rate limit (`STABLE_AUDIO_MUTATING_RATE_PER_MINUTE`) runs before auth and fails open so a cold isolate restart can never wedge the app. YouTube reference extraction is deterministic, running `yt-dlp` plus `ffmpeg` as a fixed-argument subprocess with no autonomous agent; the repo-local `youtube-audio-extract` skill documents the canonical recipe the route follows. All subprocess stdout and stderr is logged server-side only and never echoed to the client, so absolute host paths and backend configuration cannot leak.
 
 ## Tradeoffs
 

@@ -209,7 +209,7 @@ Good:
 
 - “See `src/client.ts` for the client implementation.”
 - “The `createClient()` function validates the options object.”
-- “The deployment workflow lives in `.github/workflows/deploy.yml`.”
+- “The deployment workflow lives in `.github/workflows/deploy.yml`.” <!-- doc-path: example -->
 
 Avoid:
 
@@ -555,6 +555,8 @@ Use whichever tools fit the project:
 - Code block extraction and testing
 - Mermaid rendering validation
 - API reference generation or schema validation
+
+When the project defines a documentation link checker (for example a `doc-links-check` make target built on lychee), run it after every documentation edit and keep it green; treat its failures like test failures.
 
 ## Review Checklist
 

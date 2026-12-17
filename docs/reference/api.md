@@ -39,6 +39,7 @@ Authentication is **opt-in** and activates only when the `STABLE_AUDIO_ADMIN_TOK
 
 - **Unset (default localhost/single-user mode):** all routes work with no authentication, exactly as before.
 - **Set:** every mutating request under `/api/*` (`POST`, `PUT`, `PATCH`, `DELETE`) must carry an `Authorization: Bearer <token>` header. A missing or mismatched token returns `401 Unauthorized` with a `WWW-Authenticate: Bearer realm="stable-audio-3-lab"` header. Comparison is constant-time.
+- **CSRF check when auth is active:** with a token configured, a mutating request whose `Origin` or `Referer` header does not match the app's own host (and port) is rejected with `403 Forbidden` (`{ "ok": false, "error": "..." }`). Requests carrying neither header — `curl`, the Pardora app, other non-browser clients — skip the check, so they only need the bearer token.
 - **Read-only routes are never gated.** All `GET` routes, including the public `GET /api/radio` JSON contract, `GET /api/radio?stream=1` MP3 stream, and the playlist endpoints, remain open regardless of token configuration.
 - A per-client rate limit (fail-open) runs on mutating routes before the token check; throttled requests return `429` with a `Retry-After` header.
 
@@ -649,7 +650,7 @@ Extracts audio from a YouTube URL using a **deterministic `yt-dlp` + `ffmpeg` su
 | Status | Cause | Response |
 | --- | --- | --- |
 | `400 Bad Request` | Missing, malformed, or non-YouTube URL | `{ "ok": false, "error": "Enter a YouTube URL" }` |
-| `500 Internal Server Error` | yt-dlp extraction or assessment failure | `{ "ok": false, "error": "YouTube audio extraction failed" }` |
+| `500 Internal Server Error` | yt-dlp extraction failure (non-zero exit or no MP3 produced); assessment failures instead return the assessor's own error shape (see `AudioAssessmentError` statuses above) | `{ "ok": false, "error": "YouTube audio extraction failed" }` |
 | `503 Service Unavailable` | Assessor command not configured | `{ "ok": false, "error": "Set STABLE_AUDIO_ASSESSOR_COMMAND to a local audio assessment command." }` |
 
 #### Example
@@ -710,7 +711,7 @@ The route also kicks off background queue maintenance (track generation, cleanup
 }
 ```
 
-`streamUrl`, `lanStreamUrl`, `publicPlaylistUrls`, and `lanPlaylistUrls` are present only when resolvable from the request host and LAN address. `promptModels` is omitted when `?promptModels=0` is passed or the Ollama model list is unreachable.
+`streamUrl`, `lanStreamUrl`, `publicPlaylistUrls`, and `lanPlaylistUrls` are present only when resolvable from the request host and LAN address. `promptModels` is omitted only when `?promptModels=0` is passed; when Ollama is unreachable the field is present as an empty array.
 
 #### Error Responses
 
